@@ -8,6 +8,10 @@ This repository publishes the CLI's releases and its container image, `swaleio/s
 - **Verify a release:** [Verifying a download](https://docs.swale.io/reference/install-cli#verifying-a-download) and [Platform signatures](https://docs.swale.io/reference/install-cli#platform-signatures).
 - **Use it:** the [CLI reference](https://docs.swale.io/reference/cli-reference) lists every command and option.
 
+## Feedback
+
+Report a bug or request a feature in [swaleio/feedback](https://github.com/swaleio/feedback), and ask questions in [Discussions](https://github.com/orgs/swaleio/discussions).
+
 ## Links
 
 [Documentation](https://docs.swale.io) · [swale.io](https://swale.io)
