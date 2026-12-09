@@ -30,6 +30,10 @@ WORKDIR /fetch
 # bytes it described. The key comes from swale.io and the binary from GitHub —
 # a key served beside the artifact it verifies would prove nothing.
 #
+# gpg accepts a signature from any key in the keyring, and the file from
+# swale.io could hold more than one key. So the check reads which key made the
+# signature and accepts only the one with the fingerprint, unrevoked.
+#
 # Unlike the install scripts, a build has no user to warn, so a missing gpg or
 # a failed verification stops the build rather than degrading to a checksum.
 RUN set -eux; \
@@ -43,9 +47,13 @@ RUN set -eux; \
     curl -fsSL -o manifest.json.sig "$base/manifest.json.sig"; \
     curl -fsSL -o key.asc https://swale.io/.well-known/pgp-key.txt; \
     gpg --batch --quiet --import key.asc; \
-    gpg --list-keys --with-colons | grep -q "^fpr:::::::::${SIGNING_FINGERPRINT}:" \
-      || { echo "the key at swale.io is not ${SIGNING_FINGERPRINT}" >&2; exit 1; }; \
-    gpg --batch --verify manifest.json.sig manifest.json; \
+    status=$(gpg --batch --status-fd 1 --verify manifest.json.sig manifest.json) \
+      || { echo "manifest.json.sig does not verify" >&2; exit 1; }; \
+    signer=$(printf '%s\n' "$status" | awk '$2 == "VALIDSIG" { print $NF }'); \
+    if printf '%s\n' "$status" | grep -q '^\[GNUPG:\] REVKEYSIG' \
+      || [ "$signer" != "$SIGNING_FINGERPRINT" ]; then \
+      echo "manifest.json is not signed by ${SIGNING_FINGERPRINT}" >&2; exit 1; \
+    fi; \
     asset=$(jq -er --arg rid "$rid" '.platforms[$rid].asset' manifest.json); \
     sum=$(jq -er --arg rid "$rid" '.platforms[$rid].checksum' manifest.json); \
     curl -fsSL -o swale "$base/$asset"; \
