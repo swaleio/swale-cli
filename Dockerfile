@@ -1,6 +1,7 @@
-# docker.io/library/debian:13-slim — an OCI index, so one digest serves both
-# architectures this image is built for.
-FROM docker.io/library/debian@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2 AS fetch
+# An OCI index, so one digest serves both architectures this image is built
+# for. Docker pulls by the digest; the tag says which release Renovate keeps the
+# digest current on.
+FROM docker.io/library/debian:13-slim@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2 AS fetch
 
 # The release to package. The workflow passes the tag of the release that
 # triggered it, so shipping a new version never edits this file.
@@ -33,7 +34,7 @@ RUN set -eux; \
     mv "$(jq -er --arg rid "$rid" '.platforms[$rid].asset' manifest.json)" swale; \
     chmod 0755 swale
 
-FROM docker.io/library/debian@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2
+FROM docker.io/library/debian:13-slim@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2
 
 # ca-certificates for HTTPS to the Swale service, plus a non-root runtime user.
 # No ICU: the CLI runs with invariant globalization, so it starts without one.

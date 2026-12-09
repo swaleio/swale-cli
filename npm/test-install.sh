@@ -19,6 +19,14 @@ work=$(mktemp -d)
 registry=http://127.0.0.1:4873
 failures=0
 
+# The local registry and the package manager versions the test runs.
+# renovate: datasource=npm depName=verdaccio
+verdaccio_version=7.1.3
+# renovate: datasource=npm depName=pnpm
+pnpm_version=12.28.0
+# renovate: datasource=npm depName=@yarnpkg/cli-dist
+yarn_version=4.19.0
+
 case $version in
   *-*) tag=next ;;
   *) tag=latest ;;
@@ -38,7 +46,7 @@ fail() {
   failures=$((failures + 1))
 }
 
-npm install --prefix "$work/verdaccio" --no-save --silent verdaccio@7.1.3
+npm install --prefix "$work/verdaccio" --no-save --silent "verdaccio@$verdaccio_version"
 cat > "$work/verdaccio.yaml" <<'EOF'
 storage: ./storage
 max_body_size: 200mb
@@ -170,7 +178,7 @@ for client in "$@"; do
       expect_version "npx @swaleio/cli" npx --registry "$registry/" --yes "@swaleio/cli@$version"
       ;;
     pnpm)
-      expect_version "pnpm dlx swale" corepack pnpm@12.28.0 --registry "$registry/" --store-dir "$work/pnpm-store" \
+      expect_version "pnpm dlx swale" corepack "pnpm@$pnpm_version" --registry "$registry/" --store-dir "$work/pnpm-store" \
         dlx "swale@$version"
       ;;
     yarn)
@@ -178,7 +186,7 @@ for client in "$@"; do
       # published seconds ago.
       expect_version "yarn dlx swale" env YARN_NPM_REGISTRY_SERVER="$registry" YARN_UNSAFE_HTTP_WHITELIST=127.0.0.1 \
         YARN_NPM_MINIMAL_AGE_GATE=0 YARN_ENABLE_TELEMETRY=0 YARN_GLOBAL_FOLDER="$work/yarn" \
-        corepack yarn@4.19.0 dlx --quiet -p "swale@$version" swale
+        corepack "yarn@$yarn_version" dlx --quiet -p "swale@$version" swale
       ;;
     bun)
       expect_version "bunx swale" env BUN_CONFIG_REGISTRY="$registry/" BUN_INSTALL_CACHE_DIR="$work/bun-cache" \

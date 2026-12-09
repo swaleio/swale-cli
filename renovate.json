@@ -1,0 +1,75 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Keeps the workflows' actions, Node.js and Bun, the image's base, the install test's container, and the tool versions the workflows and the install test pin current. ShellCheck and actionlint in lint.yml are pinned with a checksum Renovate cannot update, so they move by hand.",
+    "Renovate merges its own pull requests rather than using GitHub's auto-merge, which waits only for required checks; main requires none, so it would merge before the checks finished.",
+    "Schedules are in UTC, Renovate's default."
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "custom.regex"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "A tool version a workflow or the install test pins, named by the `# renovate:` comment directly above it.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.yml$/",
+        "/^npm/[^/]+\\.sh$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z_-]+\\s*[:=]\\s*\"?(?<currentValue>[^\\s\"]+)\"?"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "A container image a workflow runs, by tag and digest.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.yml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>docker\\.io/[a-z0-9._/-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Every update but a major one goes in one pull request a week, which merges itself once its checks pass. A major update waits for review in a pull request of its own.",
+      "matchUpdateTypes": [
+        "digest",
+        "minor",
+        "patch"
+      ],
+      "groupName": "non-major updates",
+      "automerge": true
+    },
+    {
+      "description": "The image's Debian and the install test's Node.js move to a new release by hand; only their digests are kept current.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "A new release of an action or an npm package waits three days before Renovate offers it, so a compromised release is more likely to be caught before anything here runs it.",
+      "matchDatasources": [
+        "github-tags",
+        "github-releases",
+        "npm"
+      ],
+      "minimumReleaseAge": "3 days"
+    }
+  ],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "dependencyDashboard": true,
+  "platformAutomerge": false
+}

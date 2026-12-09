@@ -157,14 +157,14 @@ jobs:
           read -ra package_managers <<< "$CLIENTS"
           sh npm/test-install.sh "$VERSION" "${RUNNER_TEMP//\\//}/packages" "$PACKAGE" "${package_managers[@]}"
 
-      # node:24-alpine, pinned by the digest of its multi-platform index.
+      # Pinned by the digest of its multi-platform index.
       - name: Install and run in Alpine
         if: ${{ matrix.alpine }}
         run: |
           read -ra package_managers <<< "$CLIENTS"
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/packages:/packages:ro" \
-            docker.io/library/node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 \
+            docker.io/library/node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 \
             sh /src/npm/test-install.sh "$VERSION" /packages "$PACKAGE" "${package_managers[@]}"
 
   publish:
@@ -193,7 +193,10 @@ jobs:
 
       # Staging needs a newer npm than Node.js ships with.
       - name: Install npm
-        run: npm install -g npm@12.2.3
+        env:
+          # renovate: datasource=npm depName=npm
+          NPM_VERSION: 12.2.3
+        run: npm install -g "npm@$NPM_VERSION"
 
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
