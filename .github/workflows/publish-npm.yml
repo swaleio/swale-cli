@@ -1,13 +1,12 @@
 name: Publish npm packages
 
 # Packages each published release for npm, so `npm install -g @swaleio/cli`
-# installs the CLI and `npx swale` runs it:
+# installs the CLI and `npx @swaleio/cli` runs it:
 #
 # - @swaleio/cli-<platform>, one per platform, each holding that platform's
 #   binary and marked with the OS, CPU and C library it runs on.
 # - @swaleio/cli, a Node.js launcher that runs whichever of those npm installed,
 #   with every one of them as an optional dependency.
-# - swale, which installs @swaleio/cli at the same version, so `npx swale` works.
 #
 # The binaries are the release's own, checked against its signed manifest, so
 # npm serves the bytes the installers and Homebrew install. Nothing is rebuilt.
@@ -245,7 +244,7 @@ jobs:
         with:
           node-version: 24
 
-      - name: Run npx swale
+      - name: Run npx @swaleio/cli
         shell: bash
         env:
           VERSION: ${{ needs.package.outputs.version }}

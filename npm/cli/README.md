@@ -11,10 +11,10 @@ npm install -g @swaleio/cli
 Or run it without installing:
 
 ```sh
-npx swale --help
+npx @swaleio/cli --help
 ```
 
-`pnpm dlx swale`, `yarn dlx swale` and `bunx swale` work too.
+`pnpm dlx @swaleio/cli`, `yarn dlx -p @swaleio/cli swale` and `bunx @swaleio/cli` work too.
 
 This package holds a small Node.js launcher. Your package manager installs the binary for your machine beside it, from one of the `@swaleio/cli-<platform>` packages, and the launcher runs it. It's the binary published on the [releases page](https://github.com/swaleio/swale-cli/releases), where you can [verify it](https://docs.swale.io/reference/install-cli#verifying-a-download).
 

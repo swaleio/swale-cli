@@ -60,9 +60,6 @@ packages:
   '@swaleio/*':
     access: $all
     publish: $authenticated
-  'swale':
-    access: $all
-    publish: $authenticated
   '**':
     access: $all
     proxy: npmjs
@@ -174,23 +171,22 @@ for client in "$@"; do
         echo "ok: without optional dependencies, swale names the missing $expected"
       fi
 
-      expect_version "npx swale" npx --registry "$registry/" --yes "swale@$version"
       expect_version "npx @swaleio/cli" npx --registry "$registry/" --yes "@swaleio/cli@$version"
       ;;
     pnpm)
-      expect_version "pnpm dlx swale" corepack "pnpm@$pnpm_version" --registry "$registry/" --store-dir "$work/pnpm-store" \
-        dlx "swale@$version"
+      expect_version "pnpm dlx @swaleio/cli" corepack "pnpm@$pnpm_version" --registry "$registry/" --store-dir "$work/pnpm-store" \
+        dlx "@swaleio/cli@$version"
       ;;
     yarn)
       # Yarn holds back versions younger than a day by default, and these were
       # published seconds ago.
-      expect_version "yarn dlx swale" env YARN_NPM_REGISTRY_SERVER="$registry" YARN_UNSAFE_HTTP_WHITELIST=127.0.0.1 \
+      expect_version "yarn dlx @swaleio/cli" env YARN_NPM_REGISTRY_SERVER="$registry" YARN_UNSAFE_HTTP_WHITELIST=127.0.0.1 \
         YARN_NPM_MINIMAL_AGE_GATE=0 YARN_ENABLE_TELEMETRY=0 YARN_GLOBAL_FOLDER="$work/yarn" \
-        corepack "yarn@$yarn_version" dlx --quiet -p "swale@$version" swale
+        corepack "yarn@$yarn_version" dlx --quiet -p "@swaleio/cli@$version" swale
       ;;
     bun)
-      expect_version "bunx swale" env BUN_CONFIG_REGISTRY="$registry/" BUN_INSTALL_CACHE_DIR="$work/bun-cache" \
-        bunx "swale@$version"
+      expect_version "bunx @swaleio/cli" env BUN_CONFIG_REGISTRY="$registry/" BUN_INSTALL_CACHE_DIR="$work/bun-cache" \
+        bunx "@swaleio/cli@$version"
       ;;
     *)
       echo "Unknown client: $client" >&2
