@@ -1,0 +1,11 @@
+{
+  "homepage": "https://docs.swale.io/reference/install-cli",
+  "bugs": "https://github.com/swaleio/feedback/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swaleio/swale-cli.git",
+    "directory": "npm/platform"
+  },
+  "license": "LicenseRef-Proprietary",
+  "preferUnplugged": true
+}

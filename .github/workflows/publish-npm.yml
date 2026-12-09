@@ -1,0 +1,249 @@
+name: Publish npm packages
+
+# Packages each published release for npm, so `npm install -g @swaleio/cli`
+# installs the CLI and `npx swale` runs it:
+#
+# - @swaleio/cli-<platform>, one per platform, each holding that platform's
+#   binary and marked with the OS, CPU and C library it runs on.
+# - @swaleio/cli, a Node.js launcher that runs whichever of those npm installed,
+#   with every one of them as an optional dependency.
+# - swale, which installs @swaleio/cli at the same version, so `npx swale` works.
+#
+# The binaries are the release's own, checked against its signed manifest, so
+# npm serves the bytes the installers and Homebrew install. Nothing is rebuilt.
+# A pull request runs everything but the publish, against the latest release.
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - npm/**
+      - scripts/fetch-release.sh
+      - .github/workflows/publish-npm.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to publish, without the leading v (e.g. 1.3.0)."
+        required: true
+      latest:
+        description: "Also move npm's latest tag. Leave off when publishing an older release."
+        type: boolean
+        default: false
+      stage:
+        description: "Stage the packages for approval on npmjs.com instead of publishing them, with the NPM_STAGE_TOKEN secret. Creating a package that isn't on npm yet needs this."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm-${{ github.event.release.tag_name || inputs.version || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A release carries its tag, a dispatch its version, and a pull request
+      # packages the latest release. npm gives every version a dist-tag: latest
+      # follows this repository's latest release, as the image's latest does,
+      # and a pre-release never takes it. A fix to an older line gets a tag of
+      # its own, so latest never moves back to it.
+      - name: Resolve the version and dist-tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_LATEST: ${{ inputs.latest }}
+        run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          jq -nr --arg event "$EVENT" --arg release "$RELEASE_TAG" --arg input "$INPUT_VERSION" \
+            --arg input_latest "$INPUT_LATEST" --arg latest "$latest" '
+            ({release: $release, workflow_dispatch: $input}[$event] // $latest | ltrimstr("v")) as $version
+            | if $version | test("^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$") | not
+              then error("Not a semver version: \($version)") else . end
+            | (if $version | contains("-") then "next"
+               elif $event == "pull_request"
+                 or ($event == "workflow_dispatch" and $input_latest == "true")
+                 or ($event == "release" and $latest == "v\($version)") then "latest"
+               else "release-\($version | sub("[.][0-9]+$"; ""))" end) as $tag
+            | "version=\($version)", "tag=\($tag)"' >> "$GITHUB_OUTPUT"
+
+      # One test job per row of npm/platforms.json.
+      - name: List the platforms
+        id: platforms
+        run: |
+          jq -r '"platforms=\([.[] | {label, package, runner: .test.runner, alpine: (.test.alpine // false), clients: (.test.clients | join(" "))}] | tojson)"' \
+            npm/platforms.json >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sh scripts/fetch-release.sh "$VERSION" "$RUNNER_TEMP/release"
+
+      - name: Build the packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm/build-packages.sh "$VERSION" "$RUNNER_TEMP/release" "$RUNNER_TEMP/packages"
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+
+  # npm never lets a version be replaced, so the packages are installed on
+  # every platform they serve before any of them is published.
+  test:
+    name: Install on ${{ matrix.label }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.package.outputs.platforms) }}
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      PACKAGE: ${{ matrix.package }}
+      CLIENTS: ${{ matrix.clients }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/packages
+
+      - name: Set up Node.js
+        if: ${{ !matrix.alpine }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Set up Bun
+        if: ${{ contains(matrix.clients, 'bun') }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      # Forward slashes, so the path reads the same to sh and to Node.js on
+      # Windows.
+      - name: Install and run
+        if: ${{ !matrix.alpine }}
+        shell: bash
+        run: |
+          read -ra package_managers <<< "$CLIENTS"
+          sh npm/test-install.sh "$VERSION" "${RUNNER_TEMP//\\//}/packages" "$PACKAGE" "${package_managers[@]}"
+
+      # node:24-alpine, pinned by the digest of its multi-platform index.
+      - name: Install and run in Alpine
+        if: ${{ matrix.alpine }}
+        run: |
+          read -ra package_managers <<< "$CLIENTS"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/packages:/packages:ro" \
+            docker.io/library/node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 \
+            sh /src/npm/test-install.sh "$VERSION" /packages "$PACKAGE" "${package_managers[@]}"
+
+  publish:
+    name: ${{ inputs.stage && 'Stage' || 'Publish' }} ${{ needs.package.outputs.version }}
+    needs: [package, test]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      # Trusted publishing and provenance both rest on the job's OIDC token.
+      id-token: write
+    env:
+      TAG: ${{ needs.package.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Staging needs a newer npm than Node.js ships with.
+      - name: Install npm
+        run: npm install -g npm@12.2.3
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/packages
+
+      # Publishing authenticates as this workflow through trusted publishing.
+      - name: Publish the packages
+        if: ${{ !inputs.stage }}
+        run: sh npm/publish-packages.sh "$RUNNER_TEMP/packages" publish --tag "$TAG" --provenance
+
+      # A package must exist on npm before it can trust a workflow, so creating
+      # one takes a token. npm reads the token from the environment, so it never
+      # lands in the file. A staged version stays hidden until a maintainer
+      # approves it on npmjs.com.
+      - name: Stage the packages
+        if: ${{ inputs.stage }}
+        env:
+          NPM_STAGE_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+        run: |
+          test -n "$NPM_STAGE_TOKEN" || { echo "::error::Staging needs the NPM_STAGE_TOKEN secret on the npm environment."; exit 1; }
+          printf '//registry.npmjs.org/:_authToken=%s\n' "\${NPM_STAGE_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
+          sh npm/publish-packages.sh "$RUNNER_TEMP/packages" stage publish --access public --tag "$TAG" --provenance
+
+  check:
+    name: Run from npm on ${{ matrix.runner }}
+    needs: [package, publish]
+    if: github.event_name != 'pull_request' && !inputs.stage
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Run npx swale
+        shell: bash
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: sh npm/check-published.sh "$VERSION"

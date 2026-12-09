@@ -9,13 +9,6 @@ ARG VERSION
 # Set by buildx, once per platform in the build.
 ARG TARGETARCH
 
-# The fingerprint is embedded and the key is not. Rotation replaces the key
-# material every two years but preserves the fingerprint, so embedding the key
-# would put this file on that schedule. Fetching a key and trusting whatever
-# comes back would verify a signature made by an attacker's key just as
-# happily — the fingerprint is what makes the fetch mean something.
-ARG SIGNING_FINGERPRINT=F52CF38130C597453BE6BD7DD65BF0C473F6E965
-
 # curl, gnupg and jq exist only to fetch and verify; the runtime stage below
 # starts from the same base again so none of them ship.
 RUN set -eux; \
@@ -25,11 +18,9 @@ RUN set -eux; \
 
 WORKDIR /fetch
 
-# Two independent checks, because they answer different questions: the
-# signature says Swale produced this release, the checksum says these are the
-# bytes it described. The key comes from swale.io and the binary from GitHub —
-# a key served beside the artifact it verifies would prove nothing.
-#
+# The same script fetches and verifies the release for the npm packages.
+COPY scripts/fetch-release.sh /usr/local/bin/fetch-release.sh
+
 # Unlike the install scripts, a build has no user to warn, so a missing gpg or
 # a failed verification stops the build rather than degrading to a checksum.
 RUN set -eux; \
@@ -38,18 +29,8 @@ RUN set -eux; \
       arm64) rid=linux-arm64 ;; \
       *) echo "no published Linux build for TARGETARCH=$TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    base="https://github.com/swaleio/swale-cli/releases/download/v${VERSION}"; \
-    curl -fsSL -o manifest.json "$base/manifest.json"; \
-    curl -fsSL -o manifest.json.sig "$base/manifest.json.sig"; \
-    curl -fsSL -o key.asc https://swale.io/.well-known/pgp-key.txt; \
-    gpg --batch --quiet --import key.asc; \
-    gpg --list-keys --with-colons | grep -q "^fpr:::::::::${SIGNING_FINGERPRINT}:" \
-      || { echo "the key at swale.io is not ${SIGNING_FINGERPRINT}" >&2; exit 1; }; \
-    gpg --batch --verify manifest.json.sig manifest.json; \
-    asset=$(jq -er --arg rid "$rid" '.platforms[$rid].asset' manifest.json); \
-    sum=$(jq -er --arg rid "$rid" '.platforms[$rid].checksum' manifest.json); \
-    curl -fsSL -o swale "$base/$asset"; \
-    echo "$sum  swale" | sha256sum -c -; \
+    sh /usr/local/bin/fetch-release.sh "$VERSION" . "$rid"; \
+    mv "$(jq -er --arg rid "$rid" '.platforms[$rid].asset' manifest.json)" swale; \
     chmod 0755 swale
 
 FROM docker.io/library/debian@sha256:28de0877c2189802884ccd20f15ee41c203573bd87bb6b883f5f46362d24c5c2
