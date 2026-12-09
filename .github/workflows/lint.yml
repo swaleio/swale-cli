@@ -1,0 +1,69 @@
+name: Lint
+
+# ShellCheck on the shell scripts, and actionlint on the workflows, which runs
+# ShellCheck on their run: steps too.
+
+on:
+  pull_request:
+    paths:
+      - "**.sh"
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+    paths:
+      - "**.sh"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Checksum-pinned downloads; a version bump changes the URL and checksum
+    # together.
+    env:
+      SHELLCHECK_URL: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+      SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+      ACTIONLINT_URL: https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+      ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ShellCheck lands on PATH ahead of the runner's own, so actionlint's pass
+      # over run: steps uses it too.
+      - name: Prepare the tool directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/lint-bin"
+          echo "$RUNNER_TEMP/lint-bin" >> "$GITHUB_PATH"
+
+      - name: Install ShellCheck
+        id: shellcheck
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/shellcheck.tar.xz" "$SHELLCHECK_URL"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP/lint-bin" --strip-components=1 --wildcards '*/shellcheck'
+
+      - name: Install actionlint
+        id: actionlint
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/actionlint.tar.gz" "$ACTIONLINT_URL"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/lint-bin" actionlint
+
+      # Each check runs whenever its tools installed, so one run reports every
+      # finding rather than the first. A wrong finding gets an inline
+      # `# shellcheck disable=SCxxxx` saying why.
+      - name: Run ShellCheck
+        if: ${{ !cancelled() && steps.shellcheck.outcome == 'success' }}
+        shell: bash
+        run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck
+
+      - name: Run actionlint
+        if: ${{ !cancelled() && steps.actionlint.outcome == 'success' && steps.shellcheck.outcome == 'success' }}
+        run: actionlint -color
