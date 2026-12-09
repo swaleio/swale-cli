@@ -48,7 +48,7 @@ fail() {
 # pins, so a new release of one of them never runs here unreviewed.
 mkdir "$work/verdaccio"
 cp "$here/test-registry/package.json" "$here/test-registry/package-lock.json" "$work/verdaccio/"
-npm ci --prefix "$work/verdaccio" --ignore-scripts --silent
+npm ci --prefix "$work/verdaccio" --ignore-scripts --loglevel=error
 cat > "$work/verdaccio.yaml" <<'EOF'
 storage: ./storage
 max_body_size: 200mb
