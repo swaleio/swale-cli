@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the npm packages for one release from its binaries: one package per
-# platform in npm/platforms.json, @swaleio/cli, and swale. Packs them into the
+# platform in npm/platforms.json, and @swaleio/cli. Packs them into the
 # output directory and lists them in order.txt there in publish order, each
 # after the ones it depends on, one line per package: name, version, tarball.
 #
@@ -66,8 +66,3 @@ jq --arg version "$version" --slurpfile platforms "$platforms" \
   '.version = $version | .optionalDependencies = ([$platforms[0][].package] | map({key: ., value: $version}) | from_entries)' \
   "$here/cli/package.json" > "$work/cli/package.json"
 pack "$work/cli"
-
-cp -R "$here/swale" "$work/swale"
-jq --arg version "$version" '.version = $version | .dependencies = {"@swaleio/cli": $version}' \
-  "$here/swale/package.json" > "$work/swale/package.json"
-pack "$work/swale"
