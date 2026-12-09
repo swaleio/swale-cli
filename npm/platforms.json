@@ -1,10 +1,70 @@
 {
-  "linux-x64": { "os": "linux", "cpu": "x64", "libc": "glibc" },
-  "linux-arm64": { "os": "linux", "cpu": "arm64", "libc": "glibc" },
-  "linux-musl-x64": { "os": "linux", "cpu": "x64", "libc": "musl" },
-  "linux-musl-arm64": { "os": "linux", "cpu": "arm64", "libc": "musl" },
-  "osx-x64": { "os": "darwin", "cpu": "x64" },
-  "osx-arm64": { "os": "darwin", "cpu": "arm64" },
-  "win-x64": { "os": "win32", "cpu": "x64" },
-  "win-arm64": { "os": "win32", "cpu": "arm64" }
+  "linux-x64": {
+    "package": "@swaleio/cli-linux-x64",
+    "label": "Linux x64 (glibc)",
+    "os": "linux",
+    "cpu": "x64",
+    "libc": "glibc",
+    "binary": "swale",
+    "test": { "runner": "ubuntu-24.04", "clients": ["npm", "pnpm", "yarn", "bun"] }
+  },
+  "linux-arm64": {
+    "package": "@swaleio/cli-linux-arm64",
+    "label": "Linux arm64 (glibc)",
+    "os": "linux",
+    "cpu": "arm64",
+    "libc": "glibc",
+    "binary": "swale",
+    "test": { "runner": "ubuntu-24.04-arm", "clients": ["npm", "pnpm", "yarn", "bun"] }
+  },
+  "linux-musl-x64": {
+    "package": "@swaleio/cli-linux-x64-musl",
+    "label": "Linux x64 (musl, such as Alpine)",
+    "os": "linux",
+    "cpu": "x64",
+    "libc": "musl",
+    "binary": "swale",
+    "test": { "runner": "ubuntu-24.04", "alpine": true, "clients": ["npm", "pnpm", "yarn"] }
+  },
+  "linux-musl-arm64": {
+    "package": "@swaleio/cli-linux-arm64-musl",
+    "label": "Linux arm64 (musl, such as Alpine)",
+    "os": "linux",
+    "cpu": "arm64",
+    "libc": "musl",
+    "binary": "swale",
+    "test": { "runner": "ubuntu-24.04-arm", "alpine": true, "clients": ["npm", "pnpm", "yarn"] }
+  },
+  "osx-x64": {
+    "package": "@swaleio/cli-darwin-x64",
+    "label": "macOS x64",
+    "os": "darwin",
+    "cpu": "x64",
+    "binary": "swale",
+    "test": { "runner": "macos-15-intel", "clients": ["npm", "pnpm", "yarn", "bun"] }
+  },
+  "osx-arm64": {
+    "package": "@swaleio/cli-darwin-arm64",
+    "label": "macOS arm64",
+    "os": "darwin",
+    "cpu": "arm64",
+    "binary": "swale",
+    "test": { "runner": "macos-15", "clients": ["npm", "pnpm", "yarn", "bun"] }
+  },
+  "win-x64": {
+    "package": "@swaleio/cli-win32-x64",
+    "label": "Windows x64",
+    "os": "win32",
+    "cpu": "x64",
+    "binary": "swale.exe",
+    "test": { "runner": "windows-2025", "clients": ["npm", "pnpm", "yarn", "bun"] }
+  },
+  "win-arm64": {
+    "package": "@swaleio/cli-win32-arm64",
+    "label": "Windows arm64",
+    "os": "win32",
+    "cpu": "arm64",
+    "binary": "swale.exe",
+    "test": { "runner": "windows-11-arm", "clients": ["npm", "pnpm", "yarn"] }
+  }
 }

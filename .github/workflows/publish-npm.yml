@@ -19,6 +19,7 @@ on:
   pull_request:
     paths:
       - npm/**
+      - scripts/fetch-release.sh
       - .github/workflows/publish-npm.yml
   workflow_dispatch:
     inputs:
@@ -49,16 +50,18 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # npm gives every version a dist-tag. latest follows this repository's
-      # latest release, as the image's latest does, and a pre-release never
-      # takes it. A fix to an older line gets a tag of its own, so latest never
-      # moves back to it.
+      # A release carries its tag, a dispatch its version, and a pull request
+      # packages the latest release. npm gives every version a dist-tag: latest
+      # follows this repository's latest release, as the image's latest does,
+      # and a pre-release never takes it. A fix to an older line gets a tag of
+      # its own, so latest never moves back to it.
       - name: Resolve the version and dist-tag
         id: version
         env:
@@ -68,55 +71,30 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_LATEST: ${{ inputs.latest }}
         run: |
-          case "$EVENT" in
-            release) version=${RELEASE_TAG#v} ;;
-            workflow_dispatch) version=$INPUT_VERSION ;;
-            *) version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")') ;;
-          esac
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::Not a semver version: $version"; exit 1; }
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          jq -nr --arg event "$EVENT" --arg release "$RELEASE_TAG" --arg input "$INPUT_VERSION" \
+            --arg input_latest "$INPUT_LATEST" --arg latest "$latest" '
+            ({release: $release, workflow_dispatch: $input}[$event] // $latest | ltrimstr("v")) as $version
+            | if $version | test("^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$") | not
+              then error("Not a semver version: \($version)") else . end
+            | (if $version | contains("-") then "next"
+               elif $event == "pull_request"
+                 or ($event == "workflow_dispatch" and $input_latest == "true")
+                 or ($event == "release" and $latest == "v\($version)") then "latest"
+               else "release-\($version | sub("[.][0-9]+$"; ""))" end) as $tag
+            | "version=\($version)", "tag=\($tag)"' >> "$GITHUB_OUTPUT"
 
-          if [[ $version == *-* ]]; then
-            tag=next
-          elif [[ $EVENT == pull_request || ($EVENT == workflow_dispatch && $INPUT_LATEST == true) ]]; then
-            tag=latest
-          elif [[ $EVENT == release && $(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName) == "v$version" ]]; then
-            tag=latest
-          else
-            tag="release-${version%.*}"
-          fi
-
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Packaging $version for npm's $tag tag."
-
-      - name: Download the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
-
-      # The signature says Swale made this release, and the checksums say these
-      # are the bytes it describes. The key comes from swale.io rather than from
-      # the release it verifies. Only a signature by the pinned key counts,
-      # read from VALIDSIG: gpg accepts a signature by any key in its keyring,
-      # and the key file could carry a second key. A revoked key's signature
-      # still verifies, so REVKEYSIG is refused here.
-      - name: Verify the release
-        working-directory: ${{ runner.temp }}/release
-        env:
-          FINGERPRINT: F52CF38130C597453BE6BD7DD65BF0C473F6E965
+      # One test job per row of npm/platforms.json.
+      - name: List the platforms
+        id: platforms
         run: |
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -m 700 "$GNUPGHOME"
-          curl -fsSL https://swale.io/.well-known/pgp-key.txt | gpg --batch --quiet --import
-          status=$(gpg --batch --status-fd 1 --verify manifest.json.sig manifest.json 2> /dev/null) \
-            || { echo "::error::manifest.json.sig does not verify."; exit 1; }
-          if grep -q '^\[GNUPG:\] REVKEYSIG' <<< "$status" \
-            || [[ $(awk '$2 == "VALIDSIG" { print $NF }' <<< "$status") != "$FINGERPRINT" ]]; then
-            echo "::error::manifest.json is not signed by $FINGERPRINT."
-            exit 1
-          fi
-          jq -r '.platforms[] | "\(.checksum)  \(.asset)"' manifest.json | sha256sum --check --strict
+          jq -r '"platforms=\([.[] | {label, package, runner: .test.runner, alpine: (.test.alpine // false), clients: (.test.clients | join(" "))}] | tojson)"' \
+            npm/platforms.json >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: sh scripts/fetch-release.sh "$VERSION" "$RUNNER_TEMP/release"
 
       - name: Build the packages
         env:
@@ -133,7 +111,7 @@ jobs:
   # npm never lets a version be replaced, so the packages are installed on
   # every platform they serve before any of them is published.
   test:
-    name: Install on ${{ matrix.platform }}
+    name: Install on ${{ matrix.label }}
     needs: package
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -141,36 +119,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-24.04
-            clients: npm pnpm yarn bun
-          - platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            clients: npm pnpm yarn bun
-          - platform: linux-x64-musl
-            runner: ubuntu-24.04
-            alpine: true
-            clients: npm pnpm yarn
-          - platform: linux-arm64-musl
-            runner: ubuntu-24.04-arm
-            alpine: true
-            clients: npm pnpm yarn
-          - platform: darwin-arm64
-            runner: macos-15
-            clients: npm pnpm yarn bun
-          - platform: darwin-x64
-            runner: macos-15-intel
-            clients: npm pnpm yarn bun
-          - platform: win32-x64
-            runner: windows-2025
-            clients: npm pnpm yarn bun
-          - platform: win32-arm64
-            runner: windows-11-arm
-            clients: npm pnpm yarn
+        include: ${{ fromJSON(needs.package.outputs.platforms) }}
     env:
       VERSION: ${{ needs.package.outputs.version }}
-      PLATFORM: ${{ matrix.platform }}
+      PACKAGE: ${{ matrix.package }}
       CLIENTS: ${{ matrix.clients }}
     steps:
       - name: Checkout
@@ -203,7 +155,7 @@ jobs:
         shell: bash
         run: |
           read -ra package_managers <<< "$CLIENTS"
-          sh npm/test-install.sh "$VERSION" "${RUNNER_TEMP//\\//}/packages" "@swaleio/cli-$PLATFORM" "${package_managers[@]}"
+          sh npm/test-install.sh "$VERSION" "${RUNNER_TEMP//\\//}/packages" "$PACKAGE" "${package_managers[@]}"
 
       # node:24-alpine, pinned by the digest of its multi-platform index.
       - name: Install and run in Alpine
@@ -213,7 +165,7 @@ jobs:
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/packages:/packages:ro" \
             docker.io/library/node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 \
-            sh /src/npm/test-install.sh "$VERSION" /packages "@swaleio/cli-$PLATFORM" "${package_managers[@]}"
+            sh /src/npm/test-install.sh "$VERSION" /packages "$PACKAGE" "${package_managers[@]}"
 
   publish:
     name: ${{ inputs.stage && 'Stage' || 'Publish' }} ${{ needs.package.outputs.version }}
@@ -226,7 +178,14 @@ jobs:
       contents: read
       # Trusted publishing and provenance both rest on the job's OIDC token.
       id-token: write
+    env:
+      TAG: ${{ needs.package.outputs.tag }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -242,45 +201,25 @@ jobs:
           name: npm-packages
           path: ${{ runner.temp }}/packages
 
-      # Each platform package goes out before @swaleio/cli, and that before
-      # swale, so no published version names one that isn't there. A version
-      # already on npm is skipped, so a run that failed partway can run again.
-      #
       # Publishing authenticates as this workflow through trusted publishing.
-      # Staging uses NPM_STAGE_TOKEN instead, because a package must exist on
-      # npm before it can trust a workflow; a staged version stays hidden until
-      # a maintainer approves it on npmjs.com.
-      - name: ${{ inputs.stage && 'Stage' || 'Publish' }} the packages
-        working-directory: ${{ runner.temp }}/packages
+      - name: Publish the packages
+        if: ${{ !inputs.stage }}
+        run: sh npm/publish-packages.sh "$RUNNER_TEMP/packages" publish --tag "$TAG" --provenance
+
+      # A package must exist on npm before it can trust a workflow, so creating
+      # one takes a token. npm reads the token from the environment, so it never
+      # lands in the file. A staged version stays hidden until a maintainer
+      # approves it on npmjs.com.
+      - name: Stage the packages
+        if: ${{ inputs.stage }}
         env:
-          VERSION: ${{ needs.package.outputs.version }}
-          TAG: ${{ needs.package.outputs.tag }}
-          STAGE: ${{ inputs.stage == true }}
-          NPM_STAGE_TOKEN: ${{ inputs.stage && secrets.NPM_STAGE_TOKEN || '' }}
+          NPM_STAGE_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
         run: |
-          if [[ $STAGE == true ]]; then
-            [[ -n $NPM_STAGE_TOKEN ]] || { echo "::error::Staging needs the NPM_STAGE_TOKEN secret on the npm environment."; exit 1; }
-            # npm reads the variable from the environment, so the token never
-            # lands in the file.
-            # shellcheck disable=SC2016
-            printf '//registry.npmjs.org/:_authToken=${NPM_STAGE_TOKEN}\n' > "$RUNNER_TEMP/npmrc"
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
-            command=(stage publish --access public)
-          else
-            command=(publish)
-          fi
+          test -n "$NPM_STAGE_TOKEN" || { echo "::error::Staging needs the NPM_STAGE_TOKEN secret on the npm environment."; exit 1; }
+          printf '//registry.npmjs.org/:_authToken=%s\n' "\${NPM_STAGE_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
+          sh npm/publish-packages.sh "$RUNNER_TEMP/packages" stage publish --access public --tag "$TAG" --provenance
 
-          while read -r tarball; do
-            name=$(tar -xzOf "$tarball" package/package.json | jq -r .name)
-            if npm view "$name@$VERSION" version > /dev/null 2>&1; then
-              echo "$name@$VERSION is already on npm."
-              continue
-            fi
-            npm "${command[@]}" "./$tarball" --tag "$TAG" --provenance
-          done < order.txt
-
-  # A new version can take a few minutes to reach every npm mirror, so each
-  # check retries for up to ten.
   check:
     name: Run from npm on ${{ matrix.runner }}
     needs: [package, publish]
@@ -293,6 +232,11 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, macos-15, windows-2025]
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -302,13 +246,4 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.package.outputs.version }}
-        run: |
-          for _ in $(seq 1 20); do
-            if output=$(npx --yes "swale@$VERSION" --version) && [[ $output == "$VERSION" ]]; then
-              echo "npx swale@$VERSION printed $output."
-              exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::npx swale@$VERSION did not print $VERSION."
-          exit 1
+        run: sh npm/check-published.sh "$VERSION"

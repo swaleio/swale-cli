@@ -1,7 +1,8 @@
 #!/bin/sh
-# Publishes the packed packages to a throwaway local registry, installs them
-# from it the way a user would with each package manager named, and checks
-# that the CLI they install runs on this machine.
+# Publishes the packed packages to a throwaway local registry with
+# publish-packages.sh, the same as a release does, installs them from it the
+# way a user would with each package manager named, and checks that the CLI
+# they install runs on this machine.
 #
 # Usage: npm/test-install.sh <version> <package-dir> <expected-package> <client>...
 # <package-dir> is build-packages.sh's output. <expected-package> is the
@@ -12,6 +13,7 @@ version=$1
 packages=$(cd "$2" && pwd)
 expected=$3
 shift 3
+here=$(cd "$(dirname "$0")" && pwd)
 
 work=$(mktemp -d)
 registry=http://127.0.0.1:4873
@@ -90,9 +92,8 @@ token=$(node -e '
 ' "$registry/-/user/org.couchdb.user:test")
 printf '//127.0.0.1:4873/:_authToken=%s\n' "$token" > "$work/npmrc"
 
-while read -r tarball; do
-  npm publish "$packages/$tarball" --registry "$registry/" --userconfig "$work/npmrc" --tag "$tag" --provenance=false --silent
-done < "$packages/order.txt"
+npm_config_registry="$registry/" npm_config_userconfig="$work/npmrc" \
+  sh "$here/publish-packages.sh" "$packages" publish --tag "$tag" --provenance=false --silent
 
 mkdir "$work/empty"
 cd "$work/empty"
