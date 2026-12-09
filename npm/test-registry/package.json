@@ -1,0 +1,8 @@
+{
+  "name": "swale-cli-test-registry",
+  "private": true,
+  "description": "The local npm registry npm/test-install.sh publishes the packages to before it installs them. The lockfile pins every package it runs.",
+  "dependencies": {
+    "verdaccio": "7.1.3"
+  }
+}

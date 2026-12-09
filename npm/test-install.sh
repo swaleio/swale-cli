@@ -19,9 +19,7 @@ work=$(mktemp -d)
 registry=http://127.0.0.1:4873
 failures=0
 
-# The local registry and the package manager versions the test runs.
-# renovate: datasource=npm depName=verdaccio
-verdaccio_version=7.1.3
+# The package manager versions the test runs.
 # renovate: datasource=npm depName=pnpm
 pnpm_version=12.28.0
 # renovate: datasource=npm depName=@yarnpkg/cli-dist
@@ -46,7 +44,11 @@ fail() {
   failures=$((failures + 1))
 }
 
-npm install --prefix "$work/verdaccio" --no-save --silent "verdaccio@$verdaccio_version"
+# The local registry runs exactly the packages npm/test-registry's lockfile
+# pins, so a new release of one of them never runs here unreviewed.
+mkdir "$work/verdaccio"
+cp "$here/test-registry/package.json" "$here/test-registry/package-lock.json" "$work/verdaccio/"
+npm ci --prefix "$work/verdaccio" --ignore-scripts --silent
 cat > "$work/verdaccio.yaml" <<'EOF'
 storage: ./storage
 max_body_size: 200mb
