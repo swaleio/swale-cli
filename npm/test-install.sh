@@ -15,7 +15,9 @@ expected=$3
 shift 3
 here=$(cd "$(dirname "$0")" && pwd)
 
-work=$(mktemp -d)
+# The real path, because npm ci refuses a project reached through a symlink,
+# and macOS's temporary folders are (/var is /private/var).
+work=$(cd "$(mktemp -d)" && pwd -P)
 registry=http://127.0.0.1:4873
 failures=0
 
