@@ -55,6 +55,8 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'Build' || 'Publish' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # A pull request builds without the Docker Hub credentials.
+    environment: ${{ github.event_name != 'pull_request' && 'docker-hub' || '' }}
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -84,11 +86,9 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3
 
-      # Also on pull requests from this repository, so pulling the base image
-      # does not hit Docker Hub's anonymous rate limit. A fork's pull request
-      # has no secrets and builds anonymously.
+      # A pull request pulls the base image anonymously.
       - name: Log in to Docker Hub as the organization
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         with:
           username: ${{ vars.DOCKERHUB_ORGANIZATION }}
