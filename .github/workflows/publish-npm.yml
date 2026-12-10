@@ -50,6 +50,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       platforms: ${{ steps.platforms.outputs.platforms }}
+      packages-artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,6 +102,7 @@ jobs:
         run: npm/build-packages.sh "$VERSION" "$RUNNER_TEMP/release" "$RUNNER_TEMP/packages"
 
       - name: Upload the packages
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-packages
@@ -132,7 +134,7 @@ jobs:
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-packages
+          artifact-ids: ${{ needs.package.outputs.packages-artifact }}
           path: ${{ runner.temp }}/packages
 
       - name: Set up Node.js
@@ -197,10 +199,13 @@ jobs:
           NPM_VERSION: 12.2.3
         run: npm install -g "npm@$NPM_VERSION"
 
+      # By the ID the package job uploaded, not by name: another job in this
+      # run that uploaded an artifact of the same name would replace it under
+      # a new ID, and this download would then fail rather than publish it.
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: npm-packages
+          artifact-ids: ${{ needs.package.outputs.packages-artifact }}
           path: ${{ runner.temp }}/packages
 
       # Publishing authenticates as this workflow through trusted publishing.

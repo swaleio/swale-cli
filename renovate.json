@@ -1,14 +1,21 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Keeps the workflows' actions, Node.js and Bun, the image's base, the install test's container, and the tool versions the workflows and the install test pin current. ShellCheck and actionlint in lint.yml are pinned with a checksum Renovate cannot update, so they move by hand.",
+    "Keeps the workflows' actions, Node.js and Bun, the image's base, the install test's container and local registry, and the tool versions the workflows and the install test pin current. ShellCheck and actionlint in lint.yml are pinned with a checksum Renovate cannot update, so they move by hand.",
     "Renovate merges its own pull requests rather than using GitHub's auto-merge, which waits only for required checks; main requires none, so it would merge before the checks finished.",
-    "Schedules are in UTC, Renovate's default."
+    "Schedules are in UTC, Renovate's default.",
+    "The package.json files under npm/cli and npm/platform are templates the build fills in, so Renovate leaves them alone."
   ],
   "enabledManagers": [
     "github-actions",
     "dockerfile",
+    "npm",
     "custom.regex"
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "npm/cli/**",
+    "npm/platform/**"
   ],
   "customManagers": [
     {
