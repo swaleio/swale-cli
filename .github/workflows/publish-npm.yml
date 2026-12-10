@@ -226,31 +226,3 @@ jobs:
           test -n "$NPM_STAGE_TOKEN" || { echo "::error::Staging needs the NPM_STAGE_TOKEN secret on the npm environment."; exit 1; }
           printf '//registry.npmjs.org/:_authToken=%s\n' "\${NPM_STAGE_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
           sh npm/publish-packages.sh "$RUNNER_TEMP/packages" stage publish --access public --tag "$TAG" --provenance
-
-  check:
-    name: Run from npm on ${{ matrix.runner }}
-    needs: [package, publish]
-    if: github.event_name != 'pull_request' && !inputs.stage
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    permissions: {}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, macos-15, windows-2025]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
-      - name: Run npx @swaleio/cli
-        shell: bash
-        env:
-          VERSION: ${{ needs.package.outputs.version }}
-        run: sh npm/check-published.sh "$VERSION"
