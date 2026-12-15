@@ -137,6 +137,41 @@ jobs:
             org.opencontainers.image.description=${{ steps.imagemeta.outputs.description }}
             org.opencontainers.image.licenses=${{ steps.imagemeta.outputs.licenses }}
 
+      # Each architecture's image is run before anything is pushed.
+      - name: Build the amd64 image to check
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: swale-cli-check:amd64
+          provenance: false
+          sbom: false
+
+      - name: Build the arm64 image to check
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6
+        with:
+          context: .
+          platforms: linux/arm64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: swale-cli-check:arm64
+          provenance: false
+          sbom: false
+
+      # 4242 stands for a user ID that has no account in the image.
+      - name: Run the images
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for arch in amd64 arm64; do
+            for user in swale 4242; do
+              reported=$(docker run --rm --platform "linux/$arch" --user "$user" "swale-cli-check:$arch" --version)
+              [[ "$reported" == "$VERSION" ]] || { echo "::error::The $arch image run as $user reports ${reported:-nothing}, not $VERSION."; exit 1; }
+            done
+          done
+
       - name: ${{ env.PUBLISH == 'true' && 'Build and push' || 'Build' }}
         id: build
         uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6
